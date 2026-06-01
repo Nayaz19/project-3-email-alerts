@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns:scripting="http://www.mulesoft.org/schema/mule/scripting"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:vm="http://www.mulesoft.org/schema/mule/vm" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/scripting http://www.mulesoft.org/schema/mule/scripting/current/mule-scripting.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd">
+	<http:listener-config name="HTTP_Listener_config" doc:name="HTTP Listener config" doc:id="2d3e37c9-d2ed-4331-8857-6d4510a33c44" >
+		<http:listener-connection host="0.0.0.0" port="8081" />
+	</http:listener-config>
+	<vm:config name="VM_Config" doc:name="VM Config" doc:id="d0b9a4b1-0871-4ce4-822c-e24aafdd0a39">
+		<expiration-policy/>
+		<vm:queues >
+			<vm:queue queueName="slow-alerts" />
+		</vm:queues>
+	</vm:config>
+	<email:smtp-config name="Email_Config" doc:name="Email SMTP" doc:id="88a83872-d371-40a9-bd57-5f272e88cbd1" >
+		<email:smtp-connection host="smtp.gmail.com" port="587" user="rb905657@gmail.com" password="apxr ibph ocew xbqd" >
+			<email:properties >
+				<email:property key="mail.smtp.starttls.enable" value="true" />
+			</email:properties>
+		</email:smtp-connection>
+	</email:smtp-config>
+	<flow name="projects_20_3-email-alert-sysFlow" doc:id="89d01227-a217-40fd-924c-2fa94c2b8530" >
+		<http:listener doc:name="Listener" doc:id="64c3ea72-8261-40ee-ba3b-7de8a7e6fef7" config-ref="HTTP_Listener_config" path="/20-projects/payment"/>
+		<set-variable value='#[now() as String {format: "ss"}]' doc:name="Set Variable" doc:id="182dee74-8111-4697-8f0d-82a4d7ea9e62" variableName="startTime"/>
+		<logger level="INFO" doc:name="Logger" doc:id="730e2439-49ca-4d7d-9dfa-e99cc439a6c6" message='#["Payment request received"]'/>
+		<try doc:name="Try" doc:id="51a371f5-8b45-442e-8c89-ab4e749ee8bc" >
+			<scripting:execute engine="Groovy" doc:name="Execute" doc:id="65bb1159-f37b-48bf-96ae-bd19b4e0c644" >
+				<scripting:code ><![CDATA[java.lang.Thread.sleep(5000)
+return payload]]></scripting:code>
+			</scripting:execute>
+			<set-variable value='#[now() as String {format: "ss"}]' doc:name="Set Variable" doc:id="3d017c08-0aa9-4f9f-807c-3a57336bf720" variableName="endTime" />
+			<set-variable value="#[vars.endTime - vars.startTime]" doc:name="Set Variable" doc:id="3a92c866-defa-43fc-8874-f31e95aaee1f" variableName="durationMs" />
+			<logger level="INFO" doc:name="Logger" doc:id="e5d6a809-0206-4ce2-9553-910a16025520" message="Payment API responded in #[vars.durationMs] ms" />
+			<choice doc:name="Choice" doc:id="c27b39bd-ce34-4461-8d4a-63a030cf65fe">
+			<when expression="#[vars.durationMs &gt; 5]">
+				<vm:publish doc:name="Publish" doc:id="4004e75f-d36e-4e68-b0dc-2166ec5778ce" config-ref="VM_Config" queueName="slow-alerts" />
+			</when>
+				<otherwise >
+					<logger level="INFO" doc:name="Logger" doc:id="4d06cd62-e483-4b1b-a29f-d6465b5a35f7" message="request is fast"/>
+				</otherwise>
+		</choice>
+		</try>
+		<ee:transform doc:name="Transform Message" doc:id="62796d0f-6c54-459a-94dd-433150d80405" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    status: "processed",
+    message: "Payment request received",
+    timestamp: now() as String,
+    responseTimeMs: vars.durationMs
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="3b049ce2-b973-4fb3-9c07-88cb1be6a4af" message='#["Response sent to client"]'/>
+	</flow>
+	<flow name="projects_20_3-email-alert-sysFlow1" doc:id="db6e44af-411c-4c46-b71c-0637579c2494" >
+		<vm:listener queueName="slow-alerts" doc:name="Listener" doc:id="15c2f998-0e95-4f66-a04e-1c6517d91416" config-ref="VM_Config"/>
+		<logger level="INFO" doc:name="Logger" doc:id="ecf020f1-079a-4fab-b77b-0f12dbd9ce04" message='#["Processing email alert"]'/>
+		<logger level="INFO" doc:name="Logger" doc:id="194e2101-2ca8-4585-8bbc-94f6292adba7" message="Alert data: duration=#[vars.durationMs]ms"/>
+		<ee:transform doc:name="Transform Message" doc:id="01cddcd7-75e4-4765-9a10-10617e7c964d" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output text/plain
+---
+"ALERT: Payment API is slow!
+
+Response Time: " ++ (vars.durationMs default "UNKNOWN") ++ " ms
+Time: " ++ now() as String  ++" Please investigate immediately."]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="be78a103-99f3-4812-a1d8-a40923b42832" message='#["Email body prepared"]'/>
+		<email:send doc:name="Send" doc:id="fe30e015-17ae-4496-b7ce-9d8e0bec5fae" config-ref="Email_Config" subject='#["email send pay api is slow"]' fromAddress="rb905657@gmail.com">
+			<email:to-addresses >
+				<email:to-address value="niyyu.nayaz@gmail.com" />
+			</email:to-addresses>
+		</email:send>
+	</flow>
+    
+</mule>
